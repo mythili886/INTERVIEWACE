@@ -226,3 +226,7 @@ venv/
 .venv/
 __pycache__/
 *.py[cod]
+
+# INTERVIEWACE local database
+data/*.db
+data/*.db-journal
