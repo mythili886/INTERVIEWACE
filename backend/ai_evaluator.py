@@ -1,88 +1,101 @@
 
 import json
-import time
-from google import genai
+import re
 
+from google import genai
 from backend.config import GEMINI_API_KEY, GEMINI_MODEL
+
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 
 def evaluate_answer(question, answer, role):
-
     if not answer or not answer.strip():
         raise ValueError("Answer cannot be empty.")
 
     prompt = f"""
-    You are an experienced technical interviewer.
+You are a professional technical interviewer and interview coach.
 
-    Candidate Role: {role}
-    Interview Question: {question}
-    Candidate Answer: {answer}
+Candidate role: {role}
+Interview question: {question}
+Candidate answer: {answer}
 
-    Evaluate the candidate's answer.
+Evaluate the answer fairly and constructively.
 
-    Return ONLY valid JSON in this format:
+Return ONLY valid JSON in this exact format:
 
-    {{
-        "score": 0,
-        "rating": "Good",
-        "strengths": ["Strength 1", "Strength 2"],
-        "improvements": ["Improvement 1", "Improvement 2"],
-        "feedback": "Detailed feedback",
-        "sample_answer": "A better example answer"
-    }}
+{{
+    "score": 0,
+    "rating": "Needs Improvement",
+    "verdict": "Incorrect",
+    "strengths": [],
+    "improvements": [],
+    "feedback": "",
+    "sample_answer": "",
+    "coach_message": ""
+}}
 
-    Rules:
-    - Score must be between 0 and 10.
-    - Evaluate technical correctness and clarity.
-    - Be constructive and encouraging.
-    - Do not give full marks for incorrect answers.
-    - Return JSON only, without Markdown.
-    """
+Rules:
+- Score must be between 0 and 10.
+- Verdict must be one of: Correct, Partially Correct, Incorrect.
+- Evaluate technical accuracy, relevance, completeness and clarity.
+- If the answer is empty in meaning, incorrect, or unrelated, say so clearly.
+- Do not praise an incorrect answer as correct.
+- Give a simple explanation of the correct concept.
+- Give a practical improved sample answer.
+- coach_message should be a short spoken message addressed directly to the candidate.
+- Never infer emotions, stress, confidence or personality from the answer.
+- Be encouraging, specific and professional.
+- Return valid JSON only. No Markdown code fences.
+"""
 
-    for attempt in range(3):
-        try:
-            response = client.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=prompt
-            )
+    try:
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt
+        )
 
-            result_text = response.text.strip()
+        result_text = (response.text or "").strip()
 
-            if result_text.startswith("```"):
-                result_text = result_text.replace("```json", "")
-                result_text = result_text.replace("```", "").strip()
+        result_text = re.sub(
+            r"^```(?:json)?\s*|\s*```$",
+            "",
+            result_text,
+            flags=re.IGNORECASE
+        ).strip()
 
-            result = json.loads(result_text)
+        result = json.loads(result_text)
 
-            required_fields = [
-                "score",
-                "rating",
-                "strengths",
-                "improvements",
-                "feedback",
-                "sample_answer"
-            ]
+        required_fields = [
+            "score",
+            "rating",
+            "verdict",
+            "strengths",
+            "improvements",
+            "feedback",
+            "sample_answer",
+            "coach_message"
+        ]
 
-            for field in required_fields:
-                if field not in result:
-                    raise ValueError(f"Missing evaluation field: {field}")
+        for field in required_fields:
+            if field not in result:
+                raise ValueError(f"Missing field: {field}")
 
-            result["score"] = max(
-                0, min(10, float(result["score"]))
-            )
+        result["score"] = max(
+            0.0,
+            min(10.0, float(result["score"]))
+        )
 
-            return result
+        if result["verdict"] not in [
+            "Correct",
+            "Partially Correct",
+            "Incorrect"
+        ]:
+            result["verdict"] = "Partially Correct"
 
-        except Exception as error:
-            if attempt < 2:
-                print(
-                    f"\nGemini temporarily unavailable. "
-                    f"Retrying ({attempt + 1}/3)..."
-                )
-                time.sleep(3 * (attempt + 1))
-            else:
-                raise RuntimeError(
-                    f"Answer evaluation failed after 3 attempts: {error}"
-                ) from error
+        return result
+
+    except Exception as error:
+        raise RuntimeError(
+            f"Gemini evaluation failed: {error}"
+        ) from error

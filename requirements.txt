@@ -1,4 +1,14 @@
+
 google-genai
 python-dotenv
-streamlit
+streamlit>=1.51.0
 psycopg[binary]
+streamlit-webrtc>=0.79.1
+streamlit-mic-recorder
+gTTS
+SpeechRecognition
+opencv-python-headless
+PyMuPDF
+numpy
+pandas
+Pillow
