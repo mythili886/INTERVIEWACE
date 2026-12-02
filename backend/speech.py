@@ -1,135 +1,107 @@
-
 import io
-import re
 import wave
 
+import av
 import speech_recognition as sr
 
-
-FILLER_WORDS = [
-    "um",
-    "uh",
-    "umm",
-    "actually",
-    "basically",
-    "like",
-    "you know",
-    "i mean"
-]
+from backend.communication_analytics import FILLER_WORDS, analyze_communication
 
 
-def get_audio_duration(audio_bytes):
+def _convert_to_wav_bytes(audio_bytes: bytes) -> bytes:
+    """Convert non-WAV audio bytes (e.g. browser WebM/Opus/Ogg) into 16kHz mono PCM WAV via PyAV."""
+    input_buffer = io.BytesIO(audio_bytes)
+    output_buffer = io.BytesIO()
+
+    with av.open(input_buffer) as in_container:
+        audio_streams = [s for s in in_container.streams if s.type == "audio"]
+        if not audio_streams:
+            raise ValueError("No audio stream found in recording.")
+
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
+
+        with av.open(output_buffer, mode="w", format="wav") as out_container:
+            out_stream = out_container.add_stream("pcm_s16le", rate=16000)
+            out_stream.layout = "mono"
+
+            for frame in in_container.decode(audio=0):
+                for resampled_frame in resampler.resample(frame):
+                    for packet in out_stream.encode(resampled_frame):
+                        out_container.mux(packet)
+
+            for packet in out_stream.encode(None):
+                out_container.mux(packet)
+
+    output_buffer.seek(0)
+    return output_buffer.getvalue()
+
+
+def ensure_wav_bytes(audio_bytes: bytes) -> bytes:
+    """Return WAV-formatted bytes; decodes browser container formats if needed."""
+    if not audio_bytes:
+        raise ValueError("No audio recording was received.")
+
     try:
-        with wave.open(io.BytesIO(audio_bytes), "rb") as audio_file:
+        with wave.open(io.BytesIO(audio_bytes), "rb"):
+            return audio_bytes
+    except Exception:
+        return _convert_to_wav_bytes(audio_bytes)
+
+
+def get_audio_duration(audio_bytes: bytes) -> float:
+    """Measure real audio duration in seconds from WAV or browser-encoded audio bytes."""
+    if not audio_bytes:
+        return 0.0
+
+    try:
+        wav_bytes = ensure_wav_bytes(audio_bytes)
+        with wave.open(io.BytesIO(wav_bytes), "rb") as audio_file:
             frames = audio_file.getnframes()
             rate = audio_file.getframerate()
-
             if rate:
                 return frames / float(rate)
-
     except Exception:
         return 0.0
 
     return 0.0
 
 
-def transcribe_audio(audio_bytes, language="en-IN"):
+def transcribe_audio(audio_bytes: bytes, language: str = "en-IN") -> str:
+    """Transcribe recorded audio bytes to text using Google Speech Recognition."""
     if not audio_bytes:
         raise ValueError("No audio recording was received.")
+
+    try:
+        wav_bytes = ensure_wav_bytes(audio_bytes)
+    except Exception as error:
+        raise RuntimeError(f"Could not decode audio recording: {error}") from error
 
     recognizer = sr.Recognizer()
 
     try:
-        with sr.AudioFile(io.BytesIO(audio_bytes)) as source:
+        with sr.AudioFile(io.BytesIO(wav_bytes)) as source:
             audio = recognizer.record(source)
 
-        text = recognizer.recognize_google(
-            audio,
-            language=language
-        )
-
+        text = recognizer.recognize_google(audio, language=language)
         return text.strip()
 
-    except sr.UnknownValueError:
+    except sr.UnknownValueError as error:
         raise ValueError(
             "Speech was not clear enough to transcribe. "
             "Please record your answer again."
-        )
+        ) from error
 
     except sr.RequestError as error:
         raise RuntimeError(
             "Speech recognition service is unavailable. "
             "Check your internet connection. "
             f"Details: {error}"
-        )
+        ) from error
 
 
-def analyze_speech(transcript, duration_seconds):
-    words = re.findall(
-        r"\b[\w']+\b",
-        transcript.lower()
+def analyze_speech(transcript: str, duration_seconds: float | None = 0.0, pause_durations: list[float] | None = None) -> dict:
+    """Backward-compatible wrapper delegating to backend.communication_analytics."""
+    return analyze_communication(
+        transcript=transcript,
+        duration_seconds=duration_seconds,
+        pause_durations=pause_durations,
     )
-
-    word_count = len(words)
-
-    duration_minutes = duration_seconds / 60 if duration_seconds else 0
-
-    if duration_minutes > 0:
-        words_per_minute = round(
-            word_count / duration_minutes
-        )
-    else:
-        words_per_minute = 0
-
-    filler_count = 0
-
-    for filler in FILLER_WORDS:
-        pattern = r"\b" + re.escape(filler) + r"\b"
-        filler_count += len(
-            re.findall(pattern, transcript.lower())
-        )
-
-    if words_per_minute == 0:
-        pace_feedback = (
-            "Speaking pace could not be calculated "
-            "from this recording."
-        )
-    elif words_per_minute < 100:
-        pace_feedback = (
-            "Your speaking pace was slow. "
-            "Try a slightly more natural pace."
-        )
-    elif words_per_minute <= 160:
-        pace_feedback = (
-            "Your speaking pace was within a steady range."
-        )
-    else:
-        pace_feedback = (
-            "Your speaking pace was fast. "
-            "Try speaking more slowly and clearly."
-        )
-
-    if filler_count >= 5:
-        filler_feedback = (
-            "Several filler words were detected. "
-            "Pause briefly instead of repeating filler words."
-        )
-    elif filler_count > 0:
-        filler_feedback = (
-            "A few filler words were detected. "
-            "Try to reduce them."
-        )
-    else:
-        filler_feedback = (
-            "No common filler words were detected "
-            "in the transcript."
-        )
-
-    return {
-        "word_count": word_count,
-        "duration_seconds": round(duration_seconds, 1),
-        "words_per_minute": words_per_minute,
-        "filler_count": filler_count,
-        "pace_feedback": pace_feedback,
-        "filler_feedback": filler_feedback
-    }

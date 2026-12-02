@@ -224,5 +224,7 @@ __marimo__/
 
 venv/
 .venv/
+.venv-1/
+data/
 __pycache__/
 *.py[cod]
