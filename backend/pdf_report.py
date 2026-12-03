@@ -59,13 +59,23 @@ def generate_interview_pdf(session_details: dict, candidate_name: str = "Candida
     video_obs = session.get("video_observations")
     video_html = ""
     if isinstance(video_obs, dict) and video_obs.get("frames_analyzed", 0) > 0:
-        video_html = f"""
-        <h2>Camera Setup Observations</h2>
-        <p>
+        metrics_available = video_obs.get("metrics_available", True) and (
+            video_obs.get("face_detection_available", True) is not False
+        )
+        if metrics_available:
+            metrics_html = f"""
             Face Visibility: {video_obs.get('face_visibility', 0)}% |
             Centered Framing: {video_obs.get('centered_framing', 0)}% |
-            Posture Framing: {video_obs.get('posture_framing', 0)}%
-        </p>
+            Face Position & Size: {video_obs.get('face_position_size', video_obs.get('posture_framing', 0))}%
+            """
+        else:
+            metrics_html = (
+                "Face/framing metrics were unavailable for this session; "
+                "no 0% framing score is reported."
+            )
+        video_html = f"""
+        <h2>Camera Setup Observations</h2>
+        <p>{metrics_html}</p>
         <p class="note">Note: These are limited camera framing observations and do not measure emotions, confidence, or honesty.</p>
         """
 

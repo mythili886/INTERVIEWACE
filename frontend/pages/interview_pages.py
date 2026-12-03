@@ -403,6 +403,118 @@ def render_voice_interview_page() -> None:
         _render_active_interview_flow("Voice Interview", allow_voice=True, allow_text=False)
 
 
+def _render_video_metrics(report: dict) -> None:
+    """Render aggregate session framing metrics without implying live validity."""
+    if not report.get("metrics_available"):
+        return
+
+    st.markdown("**Session framing summary**")
+    v1, v2, v3 = st.columns(3)
+    v1.metric("Face Visibility", f"{report['face_visibility']}%")
+    v2.metric("Centered Framing", f"{report['centered_framing']}%")
+    v3.metric("Face Position & Size", f"{report['face_position_size']}%")
+
+    caption = f"Frames analyzed: {report.get('frames_analyzed', 0)}"
+    if report.get("invalid_frames"):
+        caption += f" · Unprocessed frames: {report['invalid_frames']}"
+    st.caption(caption + f" · Lighting: {report.get('brightness', 0)}/255")
+
+
+def _render_video_feedback(report: dict, live: bool) -> None:
+    """Render current or summary-only visual setup feedback."""
+    if not report.get("metrics_available"):
+        if report.get("face_detection_available") is False:
+            st.warning(
+                "Face and framing detection are unavailable. Camera preview may still work, "
+                "but framing metrics are not being measured or scored."
+            )
+            if report.get("face_detection_error"):
+                st.caption(f"Detector detail: {report['face_detection_error']}")
+        elif report.get("live_framing_status") == "invalid":
+            st.warning(
+                report.get("live_framing_message")
+                or "The latest camera frame could not be processed. Check the camera stream or restart the camera."
+            )
+        elif report.get("invalid_frames"):
+            st.warning(
+                "Camera frames are arriving but could not be processed. "
+                "Try restarting the camera or checking browser permissions."
+            )
+        else:
+            st.info("Waiting for camera frames to analyze visual framing...")
+        return
+
+    if not live:
+        st.caption("Camera is stopped. Showing this session's framing summary.")
+        _render_video_metrics(report)
+        return
+
+    if report.get("is_stale"):
+        st.warning(
+            "Live framing status is stale — no processed camera frames have arrived recently. "
+            "Check browser/camera permissions or restart the camera."
+        )
+        _render_video_metrics(report)
+        return
+
+    if report.get("live_framing_status") == "invalid":
+        st.warning(
+            report.get("live_framing_message")
+            or "The latest camera frame could not be processed."
+        )
+        _render_video_metrics(report)
+        return
+
+    if not report.get("live_status_available"):
+        st.info("Live framing status is unavailable for this session.")
+        _render_video_metrics(report)
+        return
+
+    if report.get("live_face_visible"):
+        st.success("✅ Face visible")
+    else:
+        st.warning("⚠️ Face not detected — move into the camera frame.")
+
+    framing_col, posture_col = st.columns(2)
+    with framing_col:
+        st.markdown("**Framing**")
+        st.write(report.get("live_framing_message") or "Framing estimate unavailable.")
+    with posture_col:
+        st.markdown("**Face position & size**")
+        st.write(report.get("live_posture_message") or "Approximate face position and size estimate unavailable.")
+
+    if report.get("camera_facing_available"):
+        facing = report.get("live_camera_facing")
+        if facing is True:
+            st.success("✅ Camera-facing estimate: likely facing the camera")
+        elif facing is False:
+            st.warning("↔️ Camera-facing estimate: turn more toward the camera")
+        else:
+            st.info("Camera-facing estimate unavailable for this frame.")
+        if report.get("live_camera_facing_message"):
+            st.caption(report["live_camera_facing_message"])
+    else:
+        st.info("Camera-facing estimate is unavailable on this system.")
+        if report.get("camera_facing_error"):
+            st.caption(f"Estimate detail: {report['camera_facing_error']}")
+
+    st.caption(
+        "Camera-facing is a rough eye-position estimate only — not eye-contact detection. "
+        "No emotion or personality inference."
+    )
+    _render_video_metrics(report)
+
+
+@st.fragment(run_every=0.75)
+def _render_video_live_feedback() -> None:
+    """Poll thread-safe camera observations so live status stays current."""
+    report = video_observer.get_video_report(
+        st.session_state.video_stats,
+        st.session_state.video_lock,
+    )
+    _render_video_feedback(report, live=True)
+
+
 def render_video_interview_page() -> None:
     st.title("🎥 Video Interview")
     st.caption(
@@ -412,9 +524,10 @@ def render_video_interview_page() -> None:
     if not st.session_state.interview_started or st.session_state.mode != "Video Interview":
         st.info(
             "Privacy Notice: Camera access requires your explicit permission. "
-            "Video is processed locally frame-by-frame only for visibility, framing, lighting, "
-            "and basic posture framing observations. InterviewAce never secretly records, uploads video, "
-            "identifies people, or infers emotions, personality, intelligence, or honesty."
+            "Video is processed locally frame-by-frame only for face visibility, camera framing, "
+            "approximate face-box position and size, lighting, and a rough camera-facing estimate based on "
+            "visible eye regions. InterviewAce never secretly records, uploads video, identifies "
+            "people, detects eye contact, or infers emotions, personality, intelligence, or honesty."
         )
         consent = st.checkbox(
             "I grant permission to access my webcam for local framing observations during this interview.",
@@ -487,20 +600,14 @@ def render_video_interview_page() -> None:
                 st.success("Camera connected (live preview active)")
             else:
                 st.info("Waiting for browser camera stream permission...")
+            _render_video_live_feedback()
         else:
             st.info("Camera is currently stopped. Click 'Start Camera' when you are ready.")
-
-        report = video_observer.get_video_report(
-            st.session_state.video_stats,
-            st.session_state.video_lock,
-        )
-        v1, v2, v3 = st.columns(3)
-        v1.metric("Face Visibility", f"{report['face_visibility']}%")
-        v2.metric("Centered Framing", f"{report['centered_framing']}%")
-        v3.metric("Posture Framing", f"{report['posture_framing']}%")
-        st.caption(
-            "Limited visual setup observations only — does not detect emotions, personality, intelligence, or honesty."
-        )
+            report = video_observer.get_video_report(
+                st.session_state.video_stats,
+                st.session_state.video_lock,
+            )
+            _render_video_feedback(report, live=False)
 
     with coach_col:
         st.markdown("### 🤖 AI Interviewer")

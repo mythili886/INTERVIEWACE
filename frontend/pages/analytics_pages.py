@@ -68,10 +68,22 @@ def render_results_page() -> None:
     video_obs = session.get("video_observations")
     if isinstance(video_obs, dict) and video_obs.get("frames_analyzed", 0) > 0:
         st.markdown("### 🎥 Camera Setup Observations")
-        v1, v2, v3 = st.columns(3)
-        v1.metric("Face Visibility", f"{video_obs.get('face_visibility', 0)}%")
-        v2.metric("Centered Framing", f"{video_obs.get('centered_framing', 0)}%")
-        v3.metric("Posture Framing", f"{video_obs.get('posture_framing', 0)}%")
+        metrics_available = video_obs.get("metrics_available", True) and (
+            video_obs.get("face_detection_available", True) is not False
+        )
+        if metrics_available:
+            v1, v2, v3 = st.columns(3)
+            v1.metric("Face Visibility", f"{video_obs.get('face_visibility', 0)}%")
+            v2.metric("Centered Framing", f"{video_obs.get('centered_framing', 0)}%")
+            v3.metric(
+                "Face Position & Size",
+                f"{video_obs.get('face_position_size', video_obs.get('posture_framing', 0))}%",
+            )
+        else:
+            st.warning(
+                "Face/framing metrics were unavailable for this session. "
+                "No 0% framing score is shown because the detector was not available."
+            )
         for obs in video_obs.get("observations", []):
             st.write(f"• {obs}")
         st.caption("Camera observations reflect framing/lighting only and never evaluate emotion or honesty.")
