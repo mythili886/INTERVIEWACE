@@ -107,6 +107,24 @@ def _render_evaluation_panel(result: dict, current_question: str, allow_followup
                         answer=result.get("candidate_answer", ""),
                         role=st.session_state.role,
                         difficulty=st.session_state.difficulty,
+                        mode=st.session_state.mode,
+                        experience_level=(st.session_state.get("user") or {}).get(
+                            "experience_level", st.session_state.difficulty
+                        ),
+                        candidate_skills=st.session_state.get("candidate_skills", ""),
+                        resume_text=st.session_state.get("resume_text", ""),
+                        job_description=st.session_state.get("job_description", ""),
+                        previous_questions=(
+                            list(st.session_state.get("questions", []))
+                            + [
+                                item.get("question", "")
+                                for item in st.session_state.get("results", [])
+                            ]
+                        ),
+                        previous_answers=[
+                            item.get("candidate_answer", "")
+                            for item in st.session_state.get("results", [])
+                        ],
                     )
                     st.session_state.followup_question = fq
                     st.session_state.followup_used = True
@@ -204,6 +222,11 @@ def _render_setup_panel(mode: str, allow_resume_jd: bool = False) -> None:
         value=True,
         key=f"{mode}_use_ai",
     )
+    candidate_skills = st.text_input(
+        "Key Skills (Optional)",
+        key=f"{mode}_candidate_skills",
+        placeholder="e.g., Python, REST APIs, SQL, debugging",
+    )
 
     resume_text = ""
     job_description = ""
@@ -241,6 +264,7 @@ def _render_setup_panel(mode: str, allow_resume_jd: bool = False) -> None:
                     resume_text=resume_text,
                     job_description=job_description,
                     use_ai=use_ai,
+                    candidate_skills=candidate_skills,
                 )
                 st.rerun()
             except Exception as error:
@@ -250,10 +274,10 @@ def _render_setup_panel(mode: str, allow_resume_jd: bool = False) -> None:
 
 def _render_active_interview_flow(mode: str, allow_voice: bool = True, allow_text: bool = True) -> None:
     """Shared progression loop for Daily Practice, Mock Interview, and Voice Interview."""
-    if st.session_state.get("question_warning") and st.session_state.get("question_source") == "question_bank_fallback":
+    if st.session_state.get("question_source") == "question_bank_fallback":
         st.warning(
-            f"Gemini question generation was unavailable ({st.session_state.question_warning}). "
-            "Using curated role questions instead."
+            st.session_state.get("question_warning")
+            or "Gemini could not provide a valid question set. Curated role questions are being used."
         )
 
     questions = st.session_state.questions
@@ -524,13 +548,13 @@ def render_video_interview_page() -> None:
     if not st.session_state.interview_started or st.session_state.mode != "Video Interview":
         st.info(
             "Privacy Notice: Camera access requires your explicit permission. "
-            "Video is processed locally frame-by-frame only for face visibility, camera framing, "
+            "Camera frames are streamed to the server running InterviewAce and processed there frame-by-frame only for face visibility, camera framing, "
             "approximate face-box position and size, lighting, and a rough camera-facing estimate based on "
-            "visible eye regions. InterviewAce never secretly records, uploads video, identifies "
+            "visible eye regions. Raw frames are not written to the application database; aggregate observations are saved with the interview result. InterviewAce never secretly records, "
             "people, detects eye contact, or infers emotions, personality, intelligence, or honesty."
         )
         consent = st.checkbox(
-            "I grant permission to access my webcam for local framing observations during this interview.",
+            "I grant permission for my webcam frames to be sent to the InterviewAce server for framing observations during this interview.",
             value=st.session_state.get("camera_permission_granted", False),
             key="video_consent_checkbox",
         )
@@ -543,6 +567,12 @@ def render_video_interview_page() -> None:
 
     questions = st.session_state.questions
     index = st.session_state.question_index
+
+    if st.session_state.get("question_source") == "question_bank_fallback":
+        st.warning(
+            st.session_state.get("question_warning")
+            or "Gemini could not provide a valid question set. Curated role questions are being used."
+        )
 
     if index >= len(questions):
         st.success("🎉 Video Interview completed!")

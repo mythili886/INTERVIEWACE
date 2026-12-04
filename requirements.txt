@@ -2,13 +2,12 @@
 google-genai
 python-dotenv
 streamlit>=1.51.0
-psycopg[binary]
 streamlit-webrtc>=0.79.1
 streamlit-mic-recorder
+av
 gTTS
 SpeechRecognition
 opencv-python-headless==4.14.0.94
 PyMuPDF
 numpy
 pandas
-Pillow

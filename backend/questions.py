@@ -255,6 +255,11 @@ def get_interview_questions(
     resume_text: str = "",
     job_description: str = "",
     use_ai: bool = True,
+    mode: str = "Mock Interview",
+    experience_level: str = "Intermediate",
+    candidate_skills: str = "",
+    previous_questions: list[str] | None = None,
+    previous_answers: list[str] | None = None,
 ) -> tuple[list[str], str, str | None]:
     """
     Return (questions, source, warning_message).
@@ -263,6 +268,7 @@ def get_interview_questions(
     if role not in QUESTION_BANK:
         raise ValueError(f"Invalid role: {role}")
 
+    normalize_difficulty(difficulty)
     count = max(5, min(10, int(count)))
 
     if use_ai:
@@ -273,10 +279,19 @@ def get_interview_questions(
                 count=count,
                 resume_text=resume_text,
                 job_description=job_description,
+                mode=mode,
+                experience_level=experience_level,
+                candidate_skills=candidate_skills,
+                previous_questions=previous_questions,
+                previous_answers=previous_answers,
             )
             return questions, "gemini", None
-        except Exception as error:
+        except Exception:
             fallback = get_questions(role, difficulty, count)
-            return fallback, "question_bank_fallback", str(error)
+            warning = (
+                "Gemini could not provide a valid question set. "
+                "Curated role questions are being used for this interview."
+            )
+            return fallback, "question_bank_fallback", warning
 
     return get_questions(role, difficulty, count), "question_bank", None

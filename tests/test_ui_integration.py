@@ -1,6 +1,8 @@
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -171,6 +173,38 @@ class TestStreamlitPagesAndIntegration(unittest.TestCase):
             self.assertEqual(len(details["answers"]), 1)
             self.assertEqual(details["answers"][0]["score"], 9.0)
 
+    def test_question_generation_failure_uses_curated_fallback_with_clear_notice(self):
+        app_path = str(Path(__file__).resolve().parent.parent / "frontend" / "app.py")
+        user = auth.register_user("fallback_user", "fallback@example.com", "password123")
+        _, token = auth.login_user("fallback_user", "password123")
+
+        at = AppTest.from_file(app_path, default_timeout=15)
+        at.session_state["user"] = user
+        at.session_state["auth_token"] = token
+        at.session_state["page"] = "Daily Practice"
+        at.run()
+        self.assertFalse(at.exception)
+
+        at.text_input(key="Daily Practice_candidate_skills").input("Python, SQL").run()
+        with patch(
+            "backend.questions.ai_generate_questions",
+            side_effect=RuntimeError("provider detail"),
+        ) as generator:
+            at.button(key="start_Daily Practice").click().run()
+
+        generation_context = generator.call_args.kwargs
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["question_source"], "question_bank_fallback")
+        self.assertEqual(len(at.session_state["questions"]), 5)
+        self.assertEqual(generation_context["mode"], "Daily Practice")
+        self.assertEqual(generation_context["experience_level"], "Beginner")
+        self.assertEqual(generation_context["candidate_skills"], "Python, SQL")
+        self.assertIn("Curated role questions are being used", at.session_state["question_warning"])
+        self.assertTrue(
+            any("Curated role questions are being used" in item.value for item in at.warning)
+        )
+        self.assertNotIn("provider detail", at.session_state["question_warning"])
+
     def test_public_password_recovery_is_disabled_without_verified_delivery(self):
         app_path = str(Path(__file__).resolve().parent.parent / "frontend" / "app.py")
         at = AppTest.from_file(app_path, default_timeout=15)
@@ -270,6 +304,30 @@ class TestStreamlitPagesAndIntegration(unittest.TestCase):
     def test_cli_module_preserved(self):
         self.assertTrue(callable(cli_main.start_interview))
         self.assertTrue(callable(cli_main.display_evaluation))
+
+    def test_cli_uses_dynamic_questions_and_reports_curated_fallback(self):
+        generated_questions = [
+            f"How would you test a Python service in scenario {index}?"
+            for index in range(1, 6)
+        ]
+        fallback_notice = "Curated role questions are being used for this interview."
+        output = StringIO()
+        with (
+            patch.object(cli_main, "get_roles", return_value=["Python Developer"]),
+            patch.object(
+                cli_main,
+                "get_interview_questions",
+                return_value=(generated_questions, "question_bank_fallback", fallback_notice),
+            ) as generator,
+            patch("builtins.input", side_effect=["1", "", "", "", "", ""]),
+            redirect_stdout(output),
+        ):
+            cli_main.start_interview()
+
+        self.assertEqual(generator.call_args.kwargs["role"], "Python Developer")
+        self.assertEqual(generator.call_args.kwargs["mode"], "CLI Practice")
+        self.assertEqual(generator.call_args.kwargs["count"], 5)
+        self.assertIn(fallback_notice, output.getvalue())
 
 
 if __name__ == "__main__":

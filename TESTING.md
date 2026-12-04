@@ -1,36 +1,33 @@
-# INTERVIEWACE — Testing Guide
+# INTERVIEWACE testing guide
 
-## 1. Test Suites
+## Run the complete suite
 
-All automated tests live under `tests/` and use isolated temporary SQLite databases (`tempfile.TemporaryDirectory`) so real user data in `data/interviewace.db` is never altered.
-
-| Test File | Coverage |
-|---|---|
-| `tests/test_database.py` | SQLite initialization, sessions, answers, evaluations, history, foreign keys |
-| `tests/test_auth.py` | PBKDF2 password hashing, login/logout, session tokens, password resets, user isolation |
-| `tests/test_ai_and_questions.py` | Role/difficulty mapping, 10-question banks, mocked Gemini evaluation & error handling, resume parser |
-| `tests/test_media_and_reports.py` | Real communication analytics, WAV + Ogg/Opus->WAV PyAV audio conversion, video observer stats, PyMuPDF PDF generation |
-| `tests/test_ui_integration.py` | Streamlit `AppTest` rendering across all 14 public & authenticated pages |
-
-## 2. Running Tests
-
-Run the entire automated test suite:
+From PowerShell at the repository root:
 
 ```powershell
-.\.venv-1\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
 ```
 
-Run a specific module's tests:
+The tests mock Gemini responses and use temporary SQLite databases. They do not require a Gemini key, send email, or activate a physical microphone or camera.
 
-```powershell
-.\.venv-1\Scripts\python.exe -m unittest tests/test_auth.py -v
-```
+## Coverage
 
-## 3. Manual End-to-End Verification Checklist
+| Test file | Coverage |
+| --- | --- |
+| `tests/test_ai_and_questions.py` | Role and difficulty mapping, curated fallback, structured and fenced Gemini question output, role relevance, malformed/empty/duplicate output, session repeats, follow-ups, answer evaluation, resume parsing |
+| `tests/test_auth.py` | Password hashing, login/logout, token expiry, reset-code handling, user isolation |
+| `tests/test_database.py` | SQLite initialization and interview/session persistence |
+| `tests/test_media_and_reports.py` | Audio conversion and analytics, video observation summaries, PDF reports |
+| `tests/test_ui_integration.py` | Public and authenticated page rendering, interview flow, CLI question generation, fallback messaging, URL-token handling |
+| `tests/test_video_observer.py` | Webcam callback and frame processing behavior |
 
-1. **Startup:** Run `.\.venv-1\Scripts\python.exe -m streamlit run frontend/app.py`.
-2. **Auth:** Register a new account with a security question, sign out, test Forgot Password, and sign back in.
-3. **Settings & Theme:** Toggle Light/Dark mode in the sidebar or Settings page and verify persistence.
-4. **Daily Practice & Mock Interview:** Upload a PDF/TXT resume, paste a JD, start an interview, evaluate an answer, and test an AI follow-up question.
-5. **Voice & Video Interview:** Grant mic/camera permissions, record an audio answer, confirm audio playback + transcription, and verify camera metrics update.
-6. **Results, History & PDF:** Complete an interview, open Interview Results, download the PDF report, and inspect Performance Analytics charts.
+## Manual checks
+
+1. Configure a private Gemini key in `.env` and run the application following `SETUP_GUIDE.md`.
+2. Start a mock interview with AI questions and verify the role, skills, experience level, difficulty, and mode inform the questions.
+3. Temporarily run without Gemini configuration and verify the app identifies its questions as curated fallback questions.
+4. Try answer evaluation, an AI follow-up, results, history, analytics, and PDF download.
+5. Try voice mode with a microphone and internet access; transcription and TTS use online services.
+6. Try video mode only with explicit consent. Frames are sent to the app server for processing; aggregate observations can be stored with the completed interview.
+
+Do not describe a physical camera or microphone check as passed unless it was actually performed.

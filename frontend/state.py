@@ -54,6 +54,7 @@ def init_session_state() -> None:
         "show_interview_dialog": False,
         "resume_text": "",
         "job_description": "",
+        "candidate_skills": "",
         "last_audio_id": None,
         "last_audio_bytes": None,
         "answer_audio_duration": 0.0,
@@ -100,6 +101,9 @@ def logout_current_user() -> None:
     st.session_state.interview_started = False
     st.session_state.show_interview_dialog = False
     st.session_state.camera_active = False
+    st.session_state.candidate_skills = ""
+    for mode in ("Daily Practice", "Mock Interview", "Voice Interview", "Video Interview"):
+        st.session_state.pop(f"{mode}_candidate_skills", None)
     st.session_state.public_page = "Landing"
     try:
         del st.query_params["token"]
@@ -123,6 +127,7 @@ def reset_active_interview_state() -> None:
     st.session_state.last_audio_bytes = None
     st.session_state.answer_audio_duration = 0.0
     st.session_state.speech_metrics = None
+    st.session_state.candidate_skills = ""
     st.session_state.camera_active = False
     st.session_state.video_stats = video_observer.init_video_stats()
 
@@ -135,6 +140,7 @@ def start_interview_session(
     resume_text: str = "",
     job_description: str = "",
     use_ai: bool = True,
+    candidate_skills: str = "",
 ) -> None:
     """Generate questions, create a SQLite session, and initialize interview state."""
     user = st.session_state.get("user")
@@ -149,6 +155,9 @@ def start_interview_session(
         resume_text=resume_text,
         job_description=job_description,
         use_ai=use_ai,
+        mode=mode,
+        experience_level=(user or {}).get("experience_level", difficulty),
+        candidate_skills=(candidate_skills or "").strip()[:1000],
     )
 
     session_id = database.create_interview_session(
@@ -169,6 +178,7 @@ def start_interview_session(
     st.session_state.question_warning = warning
     st.session_state.resume_text = resume_text or ""
     st.session_state.job_description = job_description or ""
+    st.session_state.candidate_skills = (candidate_skills or "").strip()[:1000]
     st.session_state.db_session_id = session_id
     st.session_state.start_time = time.time()
     st.session_state.interview_started = True

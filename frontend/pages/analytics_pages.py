@@ -96,7 +96,10 @@ def render_results_page() -> None:
                 "Technical Score": [float(a.get("score") or 0.0) for a in answers],
             }
         ).set_index("Question")
-        st.bar_chart(chart_df)
+        st.bar_chart(
+            chart_df,
+            alt="Technical scores for each question in this interview.",
+        )
 
         st.markdown("### 🔍 Detailed Question Breakdown")
         for idx, ans in enumerate(answers, start=1):
@@ -234,7 +237,10 @@ def render_analytics_page() -> None:
                 for item in trend
             ]
         ).set_index("Session")
-        st.line_chart(trend_df)
+        st.line_chart(
+            trend_df,
+            alt="Technical and communication scores across completed interviews over time.",
+        )
 
     role_breakdown = analytics["role_breakdown"]
     if role_breakdown:
@@ -245,4 +251,7 @@ def render_analytics_page() -> None:
                 "Average Score": list(role_breakdown.values()),
             }
         ).set_index("Role")
-        st.bar_chart(role_df)
+        st.bar_chart(
+            role_df,
+            alt="Average technical interview score for each practiced role.",
+        )

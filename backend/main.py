@@ -1,4 +1,4 @@
-from backend.questions import get_roles, get_questions
+from backend.questions import get_interview_questions, get_roles
 from backend.ai_evaluator import evaluate_answer
 
 
@@ -49,7 +49,15 @@ def start_interview():
 
         selected_role = roles[choice - 1]
 
-        questions = get_questions(selected_role)
+        questions, question_source, question_warning = get_interview_questions(
+            role=selected_role,
+            difficulty="Intermediate",
+            count=5,
+            mode="CLI Practice",
+            experience_level="Intermediate",
+        )
+        if question_source == "question_bank_fallback" and question_warning:
+            print(question_warning)
 
         print(f"\nStarting {selected_role} Interview")
         print("Answer all five questions.\n")
