@@ -70,29 +70,13 @@ def init_session_state() -> None:
     if "video_lock" not in st.session_state:
         st.session_state.video_lock = threading.Lock()
 
-    # Attempt session restore from query param token if not yet authenticated
-    if st.session_state.user is None:
-        token = st.query_params.get("token")
-        if token:
-            restored_user = auth.verify_session(token)
-            if restored_user:
-                st.session_state.user = restored_user
-                st.session_state.auth_token = token
-                st.session_state.theme = restored_user.get("theme", "light")
-                st.session_state.role = restored_user.get("target_role", "Python Developer")
-                st.session_state.difficulty = restored_user.get("preferred_difficulty", "Intermediate")
-                st.session_state.camera_permission_granted = bool(
-                    restored_user.get("camera_consent", 0)
-                )
-            else:
-                try:
-                    del st.query_params["token"]
-                except Exception:
-                    pass
+    # Remove legacy bearer tokens from URLs. Query-string tokens are never trusted.
+    if "token" in st.query_params:
+        del st.query_params["token"]
 
 
 def set_authenticated_user(user: dict, token: str) -> None:
-    """Store authenticated user and token in session and query params."""
+    """Store the authenticated user and token in server-side session state."""
     st.session_state.user = user
     st.session_state.auth_token = token
     st.session_state.theme = user.get("theme", "light")
@@ -100,7 +84,6 @@ def set_authenticated_user(user: dict, token: str) -> None:
     st.session_state.difficulty = user.get("preferred_difficulty", "Intermediate")
     st.session_state.camera_permission_granted = bool(user.get("camera_consent", 0))
     st.session_state.page = "Dashboard"
-    st.query_params["token"] = token
 
 
 def logout_current_user() -> None:

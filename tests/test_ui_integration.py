@@ -171,6 +171,102 @@ class TestStreamlitPagesAndIntegration(unittest.TestCase):
             self.assertEqual(len(details["answers"]), 1)
             self.assertEqual(details["answers"][0]["score"], 9.0)
 
+    def test_public_password_recovery_is_disabled_without_verified_delivery(self):
+        app_path = str(Path(__file__).resolve().parent.parent / "frontend" / "app.py")
+        at = AppTest.from_file(app_path, default_timeout=15)
+        at.session_state["public_page"] = "Forgot Password"
+
+        with patch.object(auth, "issue_password_reset_code") as issue_code:
+            at.run()
+
+        self.assertFalse(at.exception)
+        self.assertEqual(len(at.text_input), 0)
+        rendered_text = " ".join(element.value for element in at.info)
+        self.assertIn(auth.PASSWORD_RECOVERY_UNAVAILABLE_MESSAGE, rendered_text)
+        self.assertFalse(any("Generate Reset Code" in button.label for button in at.button))
+        self.assertNotIn("Reset code", rendered_text)
+        self.assertNotIn("email was sent", rendered_text.lower())
+        issue_code.assert_not_called()
+
+    def test_login_survives_reruns_and_custom_navigation_without_url_token(self):
+        app_path = str(Path(__file__).resolve().parent.parent / "frontend" / "app.py")
+        auth.register_user("session_user", "session@example.com", "password123")
+        at = AppTest.from_file(app_path, default_timeout=15)
+        at.session_state["public_page"] = "Login"
+        at.run()
+
+        at.text_input[0].input("session_user")
+        at.text_input[1].input("password123")
+        next(button for button in at.button if button.label == "Sign In").click().run()
+
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["user"]["username"], "session_user")
+        self.assertTrue(at.session_state["auth_token"])
+        self.assertNotIn("token", at.query_params)
+
+        at.run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["user"]["username"], "session_user")
+
+        navigation = next(radio for radio in at.radio if radio.label == "NAVIGATION")
+        navigation.set_value("User Profile").run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["page"], "User Profile")
+        self.assertEqual(at.session_state["user"]["username"], "session_user")
+        self.assertNotIn("token", at.query_params)
+
+    def test_registration_authenticates_without_writing_token_to_url(self):
+        app_path = str(Path(__file__).resolve().parent.parent / "frontend" / "app.py")
+        at = AppTest.from_file(app_path, default_timeout=15)
+        at.session_state["public_page"] = "Register"
+        at.run()
+
+        for label, value in (
+            ("Full Name", "Test User"),
+            ("Username", "register_user"),
+            ("Password (min 6 chars)", "password123"),
+            ("Email Address", "register@example.com"),
+            ("Confirm Password", "password123"),
+        ):
+            next(widget for widget in at.text_input if widget.label == label).input(value)
+
+        next(button for button in at.button if button.label == "Create Account").click().run()
+        self.assertFalse(at.exception)
+        self.assertEqual(at.session_state["user"]["username"], "register_user")
+        self.assertTrue(at.session_state["auth_token"])
+        self.assertNotIn("token", at.query_params)
+
+    def test_legacy_url_token_is_removed_without_restoring_authentication(self):
+        app_path = str(Path(__file__).resolve().parent.parent / "frontend" / "app.py")
+        auth.register_user("legacy_user", "legacy@example.com", "password123")
+        _, token = auth.login_user("legacy_user", "password123")
+
+        at = AppTest.from_file(app_path, default_timeout=15)
+        at.query_params["token"] = token
+        at.run()
+
+        self.assertFalse(at.exception)
+        self.assertIsNone(at.session_state["user"])
+        self.assertIsNone(at.session_state["auth_token"])
+        self.assertNotIn("token", at.query_params)
+
+    def test_logout_revokes_session_and_clears_auth_state(self):
+        app_path = str(Path(__file__).resolve().parent.parent / "frontend" / "app.py")
+        user = auth.register_user("logout_user", "logout@example.com", "password123")
+        _, token = auth.login_user("logout_user", "password123")
+
+        at = AppTest.from_file(app_path, default_timeout=15)
+        at.session_state["user"] = user
+        at.session_state["auth_token"] = token
+        at.run()
+        next(button for button in at.button if "Logout" in button.label).click().run()
+
+        self.assertFalse(at.exception)
+        self.assertIsNone(at.session_state["user"])
+        self.assertIsNone(at.session_state["auth_token"])
+        self.assertNotIn("token", at.query_params)
+        self.assertIsNone(auth.verify_session(token))
+
     def test_cli_module_preserved(self):
         self.assertTrue(callable(cli_main.start_interview))
         self.assertTrue(callable(cli_main.display_evaluation))

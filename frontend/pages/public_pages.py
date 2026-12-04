@@ -163,16 +163,7 @@ def render_register_page() -> None:
                     "Experience Level",
                     question_bank.get_difficulties(),
                 )
-                security_question = st.selectbox(
-                    "Recovery Security Question",
-                    auth.SECURITY_QUESTIONS,
-                )
                 confirm_password = st.text_input("Confirm Password", type="password")
-
-            security_answer = st.text_input(
-                "Security Answer (used for local password recovery)",
-                placeholder="Enter a memorable answer",
-            )
             submitted = st.form_submit_button(
                 "Create Account",
                 type="primary",
@@ -191,8 +182,6 @@ def render_register_page() -> None:
                         full_name=full_name,
                         target_role=target_role,
                         experience_level=experience_level,
-                        security_question=security_question,
-                        security_answer=security_answer,
                     )
                     user, token = auth.login_user(username, password)
                     state.set_authenticated_user(user, token)
@@ -209,70 +198,12 @@ def render_register_page() -> None:
 
 
 def render_forgot_password_page() -> None:
-    """Render the Forgot Password Page using security question or local reset code."""
+    """Render a generic notice while verified password recovery is unavailable."""
     _, center, _ = st.columns([1, 1.5, 1])
     with center:
         st.markdown('<div class="auth-card">', unsafe_allow_html=True)
         st.subheader("🔑 Reset Your Password")
-        st.caption("Recover access securely using your security question or a local reset code.")
-
-        tab_sec, tab_code = st.tabs(["Security Question", "Local Reset Code"])
-
-        with tab_sec:
-            email_q = st.text_input("Registered Email", key="fp_email_q")
-            if st.button("Load Security Question", use_container_width=True):
-                try:
-                    question = auth.get_recovery_question(email_q)
-                    st.session_state["fp_loaded_question"] = question
-                except Exception as error:
-                    st.session_state.pop("fp_loaded_question", None)
-                    st.error(str(error))
-
-            if st.session_state.get("fp_loaded_question"):
-                st.info(f"Question: {st.session_state['fp_loaded_question']}")
-                with st.form("fp_sec_form"):
-                    ans = st.text_input("Your Answer")
-                    new_pw = st.text_input("New Password", type="password")
-                    confirm_pw = st.text_input("Confirm New Password", type="password")
-                    reset_btn = st.form_submit_button("Reset Password", type="primary", use_container_width=True)
-                if reset_btn:
-                    if new_pw != confirm_pw:
-                        st.error("Passwords do not match.")
-                    else:
-                        try:
-                            auth.reset_password_with_security_answer(email_q, ans, new_pw)
-                            st.session_state.pop("fp_loaded_question", None)
-                            st.success("Password updated! You can now sign in.")
-                        except Exception as error:
-                            st.error(str(error))
-
-        with tab_code:
-            email_c = st.text_input("Registered Email", key="fp_email_c")
-            if st.button("Generate Reset Code", use_container_width=True):
-                try:
-                    code = auth.issue_password_reset_code(email_c)
-                    st.info(
-                        f"Your temporary reset code (valid 30 mins): **{code}** "
-                        "(Displayed locally since email delivery is not configured.)"
-                    )
-                except Exception as error:
-                    st.error(str(error))
-
-            with st.form("fp_code_form"):
-                code_input = st.text_input("6-Digit Reset Code")
-                new_pw_c = st.text_input("New Password", type="password")
-                confirm_pw_c = st.text_input("Confirm New Password", type="password")
-                submit_c = st.form_submit_button("Verify Code & Reset Password", type="primary", use_container_width=True)
-
-            if submit_c:
-                if new_pw_c != confirm_pw_c:
-                    st.error("Passwords do not match.")
-                else:
-                    try:
-                        auth.reset_password_with_code(email_c, code_input, new_pw_c)
-                        st.success("Password reset successfully! Please sign in.")
-                    except Exception as error:
-                        st.error(str(error))
+        st.info(auth.PASSWORD_RECOVERY_UNAVAILABLE_MESSAGE)
 
         if st.button("← Back to Sign In", use_container_width=True):
             st.session_state.public_page = "Login"

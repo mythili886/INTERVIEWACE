@@ -1,5 +1,7 @@
+import secrets
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -51,7 +53,19 @@ class TestAuthAndUserScoping(unittest.TestCase):
         with self.assertRaises(ValueError):
             auth.login_user("bob", "wrongpass")
 
-    def test_password_reset_via_security_answer_and_code(self):
+    def test_expired_session_token_is_rejected(self):
+        user = auth.register_user("expired_user", "expired@example.com", "password123")
+        _, token = auth.login_user("expired_user", "password123")
+        expired_at = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        with database.get_connection() as connection:
+            connection.execute(
+                "UPDATE user_sessions SET expires_at = ? WHERE token_hash = ?",
+                (expired_at, auth._hash_token(token)),
+            )
+
+        self.assertIsNone(auth.verify_session(token))
+
+    def test_public_recovery_fails_closed_without_verified_delivery(self):
         auth.register_user(
             username="charlie",
             email="charlie@example.com",
@@ -59,17 +73,57 @@ class TestAuthAndUserScoping(unittest.TestCase):
             security_question="First pet?",
             security_answer="Rex",
         )
-        auth.reset_password_with_security_answer("charlie@example.com", "rex", "newpass456")
-        user, _ = auth.login_user("charlie", "newpass456")
-        self.assertEqual(user["username"], "charlie")
+        with patch.object(database, "save_password_reset_token") as save_token:
+            with patch.object(database, "get_user_by_email") as get_user:
+                errors = []
+                for email in ("charlie@example.com", "unknown@example.com"):
+                    with self.assertRaises(auth.PasswordRecoveryUnavailable) as raised:
+                        auth.issue_password_reset_code(email)
+                    errors.append(str(raised.exception))
+                self.assertEqual(errors[0], errors[1])
+                get_user.assert_not_called()
+            save_token.assert_not_called()
 
-        code = auth.issue_password_reset_code("charlie@example.com")
-        auth.reset_password_with_code("charlie@example.com", code, "finalpass789")
-        user2, _ = auth.login_user("charlie@example.com", "finalpass789")
-        self.assertEqual(user2["username"], "charlie")
-
+        with self.assertRaises(auth.PasswordRecoveryUnavailable):
+            auth.get_recovery_question("charlie@example.com")
+        with self.assertRaises(auth.PasswordRecoveryUnavailable):
+            auth.reset_password_with_security_answer(
+                "charlie@example.com", "rex", "attacker-chosen-password"
+            )
+        self.assertEqual(
+            auth.login_user("charlie", "oldpassword")[0]["username"], "charlie"
+        )
         with self.assertRaises(ValueError):
-            auth.reset_password_with_code("charlie@example.com", code, "reusedcode999")
+            auth.login_user("charlie", "attacker-chosen-password")
+
+    def test_reset_code_verification_keeps_expiration_one_time_use_and_user_scope(self):
+        first = auth.register_user("charlie", "charlie@example.com", "oldpassword")
+        auth.register_user("dana", "dana@example.com", "secondpassword")
+        code = str(secrets.randbelow(900_000) + 100_000)
+
+        database.save_password_reset_token(
+            first["id"],
+            auth._hash_token(code),
+            (
+                datetime.now(timezone.utc)
+                + timedelta(minutes=auth.RESET_TOKEN_TTL_MINUTES)
+            ).isoformat(),
+        )
+        with self.assertRaisesRegex(ValueError, "Invalid or expired"):
+            auth.reset_password_with_code("dana@example.com", code, "not-for-dana")
+        with self.assertRaises(ValueError):
+            auth.login_user("dana", "not-for-dana")
+
+        auth.reset_password_with_code("charlie@example.com", code, "newpassword456")
+        self.assertEqual(auth.login_user("charlie", "newpassword456")[0]["id"], first["id"])
+        with self.assertRaisesRegex(ValueError, "Invalid or expired"):
+            auth.reset_password_with_code("charlie@example.com", code, "reusedpassword")
+
+        expired_code = str(secrets.randbelow(900_000) + 100_000)
+        expired_at = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+        database.save_password_reset_token(first["id"], auth._hash_token(expired_code), expired_at)
+        with self.assertRaisesRegex(ValueError, "expired"):
+            auth.reset_password_with_code("charlie@example.com", expired_code, "expiredpassword")
 
     def test_user_scoping_isolates_sessions(self):
         u1 = auth.register_user("user1", "u1@example.com", "pass1234")

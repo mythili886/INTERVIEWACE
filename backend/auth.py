@@ -9,6 +9,16 @@ from backend import database
 PBKDF2_ITERATIONS = 200_000
 SESSION_TTL_DAYS = 7
 RESET_TOKEN_TTL_MINUTES = 30
+PASSWORD_RECOVERY_UNAVAILABLE_MESSAGE = (
+    "Password recovery is unavailable because no verified email-delivery service is configured. "
+    "No reset code was sent. If you are signed in, change your password from User Profile "
+    "or contact the application administrator."
+)
+
+
+class PasswordRecoveryUnavailable(ValueError):
+    """Raised when password recovery has no verified delivery channel."""
+
 
 EMAIL_REGEX = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 USERNAME_REGEX = re.compile(r"^[A-Za-z0-9_.-]{3,30}$")
@@ -163,34 +173,13 @@ def logout_user(token: str) -> None:
 
 
 def get_recovery_question(email: str) -> str:
-    """Return the configured security question for a registered email."""
-    if not email or not email.strip():
-        raise ValueError("Please enter your registered email address.")
-    user = database.get_user_by_email(email)
-    if not user:
-        raise ValueError("No account found with that email address.")
-    if not user.get("security_question") or not user.get("security_answer_hash"):
-        raise ValueError(
-            "This account does not have a security question configured. "
-            "You can still request a local reset code."
-        )
-    return user["security_question"]
+    """Fail closed: security questions are not a verified recovery channel."""
+    raise PasswordRecoveryUnavailable(PASSWORD_RECOVERY_UNAVAILABLE_MESSAGE)
 
 
 def issue_password_reset_code(email: str) -> str:
-    """Create a short-lived local password reset code for the account."""
-    if not email or not email.strip():
-        raise ValueError("Please enter your email address.")
-    user = database.get_user_by_email(email)
-    if not user:
-        raise ValueError("No account found with that email address.")
-
-    code = f"{secrets.randbelow(900000) + 100000}"
-    expires_at = (
-        datetime.now(timezone.utc) + timedelta(minutes=RESET_TOKEN_TTL_MINUTES)
-    ).isoformat()
-    database.save_password_reset_token(user["id"], _hash_token(code), expires_at)
-    return code
+    """Fail closed until reset codes can be delivered through verified email."""
+    raise PasswordRecoveryUnavailable(PASSWORD_RECOVERY_UNAVAILABLE_MESSAGE)
 
 
 def reset_password_with_code(email: str, code: str, new_password: str) -> None:
@@ -216,18 +205,8 @@ def reset_password_with_code(email: str, code: str, new_password: str) -> None:
 
 
 def reset_password_with_security_answer(email: str, security_answer: str, new_password: str) -> None:
-    """Verify the security question answer and update the user's password."""
-    if not new_password or len(new_password) < 6:
-        raise ValueError("New password must be at least 6 characters long.")
-    user = database.get_user_by_email(email)
-    if not user:
-        raise ValueError("No account found with that email address.")
-    if not user.get("security_answer_hash"):
-        raise ValueError("No security question is configured for this account.")
-    if not verify_secret((security_answer or "").strip().lower(), user["security_answer_hash"]):
-        raise ValueError("Incorrect security answer.")
-
-    database.update_user_password(user["id"], hash_secret(new_password))
+    """Fail closed: a knowledge question is not a verified recovery channel."""
+    raise PasswordRecoveryUnavailable(PASSWORD_RECOVERY_UNAVAILABLE_MESSAGE)
 
 
 def change_password(user_id: int, current_password: str, new_password: str) -> None:

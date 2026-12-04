@@ -105,32 +105,16 @@ def render_profile_page() -> None:
                 index=diffs.index(user["experience_level"]) if user.get("experience_level") in diffs else 0,
             )
             bio = st.text_area("Short Bio / Preparation Goal", value=user.get("bio", ""), height=100)
-            sec_q = st.selectbox(
-                "Recovery Security Question",
-                auth.SECURITY_QUESTIONS,
-                index=(
-                    auth.SECURITY_QUESTIONS.index(user["security_question"])
-                    if user.get("security_question") in auth.SECURITY_QUESTIONS
-                    else 0
-                ),
-            )
-            sec_a = st.text_input(
-                "New Security Answer (leave blank to keep existing)",
-                placeholder="Optional update",
-            )
             save_profile = st.form_submit_button("Save Profile", type="primary", use_container_width=True)
 
         if save_profile:
             try:
-                sec_hash = auth.hash_secret(sec_a.strip().lower()) if sec_a.strip() else None
                 updated = database.update_user_profile(
                     user_id=user["id"],
                     full_name=full_name,
                     target_role=target_role,
                     experience_level=experience_level,
                     bio=bio,
-                    security_question=sec_q,
-                    security_answer_hash=sec_hash,
                 )
                 updated.pop("password_hash", None)
                 updated.pop("security_answer_hash", None)
